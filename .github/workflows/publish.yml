@@ -75,7 +75,7 @@ jobs:
         name: signing
         path: |
           artifacts/publish/mk-keys/release_linux-x64/mk-keys
-          tools/keys/relkeys.*
+          tools/keys/relkeys*
   release:
     if: github.event_name == 'workflow_dispatch'
     needs: publish
@@ -87,15 +87,18 @@ jobs:
         run: ls -R
       - name: Chmod mk-keys
         run: chmod +x signing/artifacts/publish/mk-keys/release_linux-x64/mk-keys
-      - name: Write private key
+      - name: Write private keys
         run: |
           echo "${{ secrets.RELEASE_PRIV_KEY }}" > signing/relkeys
+          echo "${{ secrets.RELEASE_P384_PRIV_KEY }}" > signing/relkeys-p384
+      # Sign with both release keys: <archive>.sig (P-256) for older clients and
+      # <archive>.p384.sig for clients that trust the P-384 root.
       - name: Sign the releases
         run: |
+          mk_keys=./signing/artifacts/publish/mk-keys/release_linux-x64/mk-keys
           for file in dnvm-*/dnvm-*; do
-            ./signing/artifacts/publish/mk-keys/release_linux-x64/mk-keys sign-release \
-              signing/relkeys \
-              $file
+            $mk_keys sign-release signing/relkeys $file
+            $mk_keys sign-release signing/relkeys-p384 $file --sig-file $file.p384.sig
           done
       - name: Make Release
         uses: softprops/action-gh-release@v1
@@ -103,4 +106,4 @@ jobs:
           draft: true
           files: |
             dnvm-*/dnvm-*
-            signing/tools/keys/relkeys.*
+            signing/tools/keys/relkeys*
