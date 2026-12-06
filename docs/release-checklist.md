@@ -50,12 +50,13 @@ This document provides a comprehensive checklist for creating a new release of d
 ## Post-Release Tasks
 
 11. **Review the draft release** on GitHub - check that all artifacts are present:
-    - `dnvm-X.Y.Z-linux-x64.tar.gz` (and `.sig`)
-    - `dnvm-X.Y.Z-linux-arm64.tar.gz` (and `.sig`)
-    - `dnvm-X.Y.Z-win-x64.zip` (and `.sig`)
-    - `dnvm-X.Y.Z-osx-x64.tar.gz` (and `.sig`)
-    - `dnvm-X.Y.Z-osx-arm64.tar.gz` (and `.sig`)
-    - `relkeys.pub` and `relkeys.pub.sig`
+    - `dnvm-X.Y.Z-linux-x64.tar.gz` (and `.sig`, `.p384.sig`)
+    - `dnvm-X.Y.Z-linux-arm64.tar.gz` (and `.sig`, `.p384.sig`)
+    - `dnvm-X.Y.Z-win-x64.zip` (and `.sig`, `.p384.sig`)
+    - `dnvm-X.Y.Z-osx-x64.tar.gz` (and `.sig`, `.p384.sig`)
+    - `dnvm-X.Y.Z-osx-arm64.tar.gz` (and `.sig`, `.p384.sig`)
+    - `relkeys.pub` and `relkeys.pub.sig` (P-256, for older clients)
+    - `relkeys-p384.pub` and `relkeys-p384.pub.sig`
 
 12. **Write release notes** summarizing changes, new features, bug fixes, and breaking changes
 

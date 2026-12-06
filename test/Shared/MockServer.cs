@@ -242,9 +242,9 @@ public sealed class MockServer : IAsyncDisposable
                 ["/release-metadata/releases-index.json"] = GetReleasesIndexJson,
                 ["/releases.json"] = GetReleasesJson,
                 [$"/dnvm/dnvm{ZipSuffix}"] = GetDnvm,
-                [$"/dnvm/dnvm{ZipSuffix}.sig"] = r => WriteOk(r, Artifacts.Value.ArchiveSig),
-                [$"/dnvm/relkeys.pub"] = r => WriteOk(r, Encoding.UTF8.GetBytes(Artifacts.Value.PubKey)),
-                [$"/dnvm/relkeys.pub.sig"] = r => WriteOk(r, Artifacts.Value.PubKeySig),
+                [$"/dnvm/dnvm{ZipSuffix}.p384.sig"] = r => WriteOk(r, Artifacts.Value.ArchiveSig),
+                [$"/dnvm/relkeys-p384.pub"] = r => WriteOk(r, Encoding.UTF8.GetBytes(Artifacts.Value.PubKey)),
+                [$"/dnvm/relkeys-p384.pub.sig"] = r => WriteOk(r, Artifacts.Value.PubKeySig),
             };
             foreach (var (version, index) in ChannelIndexMap)
             {
