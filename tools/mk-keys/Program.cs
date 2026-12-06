@@ -58,6 +58,8 @@ partial class Program
             public required string PrivKeyFile { get; init; }
             [CommandParameter(1, "release-file", Description = "The release file to sign.")]
             public required string ReleaseFile { get; init; }
+            [CommandOption("--sig-file", Description = "Where to write the signature. Defaults to the release file with '.sig' appended.")]
+            public string? SigFile { get; init; }
         }
 
         [Command("verify-release", Summary = "Verify a release file against the public key and root key.")]
@@ -65,8 +67,10 @@ partial class Program
         {
             [CommandParameter(0, "pub-key-file", Description = "The public key file.")]
             public required string PubKeyFile { get; init; }
-            [CommandParameter(2, "release-file", Description = "The release file to verify.")]
+            [CommandParameter(1, "release-file", Description = "The release file to verify.")]
             public required string ReleaseFile { get; init; }
+            [CommandOption("--sig-file", Description = "The signature file. Defaults to the release file with '.sig' appended.")]
+            public string? SigFile { get; init; }
         }
     }
     static async Task<int> Main(string[] args)
@@ -86,9 +90,9 @@ partial class Program
             case MkKeysCommand.VerifyReleaseKey verifyReleaseKey:
                 return await VerifyReleaseKey(verifyReleaseKey.RootKeyFile, verifyReleaseKey.PubKeyFile) ? 0 : 1;
             case MkKeysCommand.SignRelease signRelease:
-                return await SignRelease(signRelease.PrivKeyFile, signRelease.ReleaseFile);
+                return await SignRelease(signRelease.PrivKeyFile, signRelease.ReleaseFile, signRelease.SigFile);
             case MkKeysCommand.VerifyRelease verifyRelease:
-                return await VerifyRelease(verifyRelease.PubKeyFile, verifyRelease.ReleaseFile) ? 0 : 1;
+                return await VerifyRelease(verifyRelease.PubKeyFile, verifyRelease.ReleaseFile, verifyRelease.SigFile) ? 0 : 1;
         }
         return 1;
     }
@@ -206,12 +210,12 @@ partial class Program
     /// Sign a release file using the private key from the release key. Expects that the public key
     /// and its signature are next to the <priv-key-file> with names '.pub' and '.sig' respectively.
     /// The root key is read from the specified file and used to verify the release public key
-    /// first. The signature is written to the output file with the same name as the release
-    /// file but with '.sig' appended.
+    /// first. The signature is written to <paramref name="sigFile"/>, or by default to the
+    /// release file's path with '.sig' appended.
     /// </summary>
-    static async Task<int> SignRelease(string privKeyFile, string releaseFile)
+    static async Task<int> SignRelease(string privKeyFile, string releaseFile, string? sigFile)
     {
-        var releaseSigFile = releaseFile + ".sig";
+        var releaseSigFile = sigFile ?? releaseFile + ".sig";
 
         var privKeyString = await File.ReadAllTextAsync(privKeyFile);
         using var releaseData = File.OpenRead(releaseFile);
@@ -223,13 +227,14 @@ partial class Program
 
     /// <summary>
     /// Verify a release file against the public key. Also verifies the signature of the public key
-    /// against the root key. The signature of the release file is expected to be in a file with
-    /// with the same path as the release file, but with '.sig' appended. The signature of the
-    /// public key is expected to be in a file with the same path, but with '.sig' appended.
+    /// against the root key. The signature of the release file is read from
+    /// <paramref name="sigFile"/>, or by default from the release file's path with '.sig'
+    /// appended. The signature of the public key is expected to be in a file with the same path,
+    /// but with '.sig' appended.
     /// </summary>
-    static async Task<bool> VerifyRelease(string pubKeyFile, string releaseFile)
+    static async Task<bool> VerifyRelease(string pubKeyFile, string releaseFile, string? sigFile)
     {
-        var releaseSigFile = releaseFile + ".sig";
+        var releaseSigFile = sigFile ?? releaseFile + ".sig";
 
         using var releaseData = File.OpenRead(releaseFile);
         var sig = await File.ReadAllBytesAsync(releaseSigFile);

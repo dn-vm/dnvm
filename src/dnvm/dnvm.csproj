@@ -11,7 +11,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Resources/env.sh" />
-    <EmbeddedResource Include="Resources/root.pub" />
+    <EmbeddedResource Include="Resources/root-p384.pub" />
   </ItemGroup>
 
   <ItemGroup>

@@ -23,7 +23,7 @@ namespace Dnvm.Signing;
 public static class KeyMgr
 {
     public const string RootKeyVaultUrl = "https://dnvm-root.vault.azure.net/";
-    public const string RootKeyName = "dnvm-root";
+    public const string RootKeyName = "dnvm-root-p384";
 
     /// <summary>
     /// Create a new signing key pair.
@@ -31,7 +31,7 @@ public static class KeyMgr
     public static (string PrivateKey, string PublicKey) GenerateReleaseKey()
     {
         // Generate a new signing key pair
-        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
         string publicKey = ecdsa.ExportSubjectPublicKeyInfoPem();
         string privateKey = ecdsa.ExportECPrivateKeyPem();
         return (privateKey, publicKey);
@@ -167,8 +167,7 @@ public static class KeyMgr
         using var ecdsa = ECDsa.Create();
         ecdsa.ImportFromPem(releaseKeyPem);
 
-        // Sign the hash of the public key
-        return ecdsa.SignData(releaseFile, HashAlgorithmName.SHA256);
+        return ecdsa.SignData(releaseFile, HashFor(ecdsa));
     }
 
     public static bool VerifyRelease(string releaseKeyPem, Stream releaseFile, byte[] sig)
@@ -176,8 +175,7 @@ public static class KeyMgr
         using var ecdsa = ECDsa.Create();
         ecdsa.ImportFromPem(releaseKeyPem);
 
-        // Verify the signature against the release file
-        return ecdsa.VerifyData(releaseFile, sig, HashAlgorithmName.SHA256);
+        return ecdsa.VerifyData(releaseFile, sig, HashFor(ecdsa));
     }
 
     /// <summary>
@@ -186,11 +184,19 @@ public static class KeyMgr
     /// <param name="relKey">The contents of the release key file.</param>
     public static bool VerifyReleaseKey(RootPubKey rootKey, byte[] relKey, byte[] sig)
     {
-        // Verify the signature against the signing public key
-        return rootKey.ECDsa.VerifyData(
-            relKey,
-            sig,
-            HashAlgorithmName.SHA256
-        );
+        return rootKey.ECDsa.VerifyData(relKey, sig, HashFor(rootKey.ECDsa));
     }
+
+    /// <summary>
+    /// The hash paired with each curve: SHA-256 for P-256, SHA-384 for P-384,
+    /// SHA-512 for P-521. This matches the ES256/ES384/ES512 algorithms that
+    /// Azure Key Vault uses for the root key in <see cref="SignReleaseKey"/>.
+    /// </summary>
+    private static HashAlgorithmName HashFor(ECDsa ecdsa) => ecdsa.KeySize switch
+    {
+        256 => HashAlgorithmName.SHA256,
+        384 => HashAlgorithmName.SHA384,
+        521 => HashAlgorithmName.SHA512,
+        var size => throw new NotSupportedException($"ECDSA key size {size} not supported"),
+    };
 }

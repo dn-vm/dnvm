@@ -40,8 +40,11 @@ public sealed partial class UpdateCommand
     private readonly bool _yes;
     private readonly bool _self;
 
-    public const string ReleaseKeyFileName = "relkeys.pub";
+    // Releases also publish the P-256 chain (relkeys.pub and <archive>.sig) for
+    // older clients, but this version only trusts the P-384 root.
+    public const string ReleaseKeyFileName = "relkeys-p384.pub";
     public const string ReleaseKeySigFileName = ReleaseKeyFileName + ".sig";
+    public const string ArchiveSigSuffix = ".p384.sig";
 
     public UpdateCommand(DnvmEnv env, Logger logger, Options opts)
     {
@@ -259,7 +262,7 @@ public sealed partial class UpdateCommand
 
         var artifactUri = GetReleaseLink(release);
         var archiveName = Path.GetFileName(artifactUri.LocalPath);
-        var artifactSigUri = new Uri(artifactUri.ToString() + ".sig");
+        var artifactSigUri = new Uri(artifactUri.ToString() + ArchiveSigSuffix);
         var pubKeyUri = new Uri(artifactUri, ReleaseKeyFileName);
         var pubKeySigUri = new Uri(artifactUri, ReleaseKeySigFileName);
         Uri[] downloads = [
@@ -317,7 +320,7 @@ public sealed partial class UpdateCommand
 
         _env.Console.WriteLine("Verifying archive signature...");
         var archivePath = Path.Combine(downloadDir, archiveName);
-        var archiveSigPath = archivePath + ".sig";
+        var archiveSigPath = archivePath + ArchiveSigSuffix;
         var archiveSig = await File.ReadAllBytesAsync(archiveSigPath);
         var relKeyText = Encoding.UTF8.GetString(relKeyBytes);
         using (var archiveStream = File.OpenRead(archivePath))

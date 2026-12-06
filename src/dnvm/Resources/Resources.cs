@@ -18,5 +18,5 @@ internal static class Resources
         => ReadResource("dnvm.Resources.env.sh");
 
     public static string GetRootPubContent()
-        => ReadResource("dnvm.Resources.root.pub");
+        => ReadResource("dnvm.Resources.root-p384.pub");
 }
