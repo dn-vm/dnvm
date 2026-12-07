@@ -3,7 +3,10 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using Serde.Json;
+using Spectre.Console.Testing;
 using Xunit;
+using Zio;
+using Zio.FileSystems;
 
 namespace Dnvm.Test;
 
@@ -84,9 +87,71 @@ public sealed class SignedMetadataTests
         }
     }
 
-    private sealed class FakeHandler(string response) : HttpMessageHandler
+    /// <summary>
+    /// If the index is signed, the channels it points to must be too.
+    /// </summary>
+    [Fact]
+    public async Task ChannelReleasesMustBeSigned()
+    {
+        const string unsigned = """{ "releases": [] }""";
+        var client = new ScopedHttpClient(new HttpClient(new FakeHandler(unsigned)));
+        var channel = s_signedIndex.ChannelIndices[0];
+
+        var unsignedIndex = s_signedIndex with { IsSigned = false };
+        Assert.Empty((await unsignedIndex.FetchChannelReleases(client, channel)).Releases);
+
+        var e = await Assert.ThrowsAnyAsync<CryptographicException>(() => s_signedIndex.FetchChannelReleases(client, channel));
+        Assert.Contains("is not signed", e.Message);
+
+        // Has a signature, but doesn't match it
+        var tampered = SignedMetadata.Decode(_content) + " ";
+        client = new ScopedHttpClient(new HttpClient(new FakeHandler(tampered, _signature)));
+        e = await Assert.ThrowsAnyAsync<CryptographicException>(() => s_signedIndex.FetchChannelReleases(client, channel));
+        Assert.Contains("SigCryptoInvalid", e.Message);
+    }
+
+    [Fact]
+    public async Task ListRemoteFailsOnBadSignature()
+    {
+        using var env = new DnvmEnv(
+            userHome: "",
+            homeFs: new MemoryFileSystem(),
+            cwdFs: new MemoryFileSystem(),
+            cwd: UPath.Root,
+            isPhysical: false,
+            getUserEnvVar: _ => null,
+            setUserEnvVar: (_, _) => { },
+            new TestConsole(),
+            httpClient: new HttpClient(new FakeHandler("""{ "releases": [] }""")));
+
+        await Assert.ThrowsAnyAsync<CryptographicException>(() => ListRemoteCommand.GetRemoteSdkVersions(env, s_signedIndex));
+    }
+
+    private static readonly DotnetReleasesIndex s_signedIndex = new()
+    {
+        IsSigned = true,
+        ChannelIndices = [ new()
+        {
+            MajorMinorVersion = "42.42",
+            LatestSdk = "42.42.142",
+            LatestRelease = "42.42.42",
+            ReleaseType = "lts",
+            SupportPhase = "active",
+            ChannelReleaseIndexUrl = "https://example.com/42.42/releases.json"
+        } ]
+    };
+
+    /// <summary>
+    /// Responds to every request with the same content, or the signature if it's for a .p7s file.
+    /// </summary>
+    private sealed class FakeHandler(string content, byte[]? signature = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(response) });
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = signature is not null && request.RequestUri!.AbsolutePath.EndsWith(".p7s")
+                    ? new ByteArrayContent(signature)
+                    : new StringContent(content)
+            });
     }
 }

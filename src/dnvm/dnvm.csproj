@@ -11,6 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="$(RepoRoot)external/dotnetup/*.cs" LinkBase="external/dotnetup" />
   </ItemGroup>
 
