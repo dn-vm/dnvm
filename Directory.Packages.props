@@ -5,8 +5,8 @@
   <ItemGroup>
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
     <PackageVersion Include="Azure.Security.KeyVault.Keys" Version="4.9.0" />
-    <PackageVersion Include="Serde" Version="0.16.1" />
-    <PackageVersion Include="Serde.CmdLine" Version="0.3.0" />
+    <PackageVersion Include="Serde" Version="0.18.2" />
+    <PackageVersion Include="Serde.CmdLine" Version="0.4.0" />
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="Spectre.Console.Testing" Version="0.57.2" />
     <PackageVersion Include="StaticCs" Version="0.3.1" />
