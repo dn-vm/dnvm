@@ -37,6 +37,14 @@ public sealed class ScopedHttpClient(HttpClient client)
         );
     }
 
+    internal Task<byte[]> GetByteArrayAsync(string url)
+    {
+        return CancelScope.WithTimeoutAfter(
+            DnvmEnv.DefaultTimeout,
+            _ => client.GetByteArrayAsync(url, CancelScope.Current.Token)
+        );
+    }
+
     internal Task<Stream> GetStreamAsync(string uri)
         => client.GetStreamAsync(uri, CancelScope.Current.Token);
 
@@ -62,6 +70,11 @@ public sealed class ScopedHttpContent(HttpContent content)
     public Task<string> ReadAsStringAsync()
     {
         return content.ReadAsStringAsync(CancelScope.Current.Token);
+    }
+
+    public Task<byte[]> ReadAsByteArrayAsync()
+    {
+        return content.ReadAsByteArrayAsync(CancelScope.Current.Token);
     }
 
     public async Task<ScopedStream> ReadAsStreamAsync()

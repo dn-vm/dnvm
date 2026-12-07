@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Semver;
 using Serde.Json;
@@ -63,8 +64,12 @@ public static class ListRemoteCommand
             ChannelReleaseIndex releaseIndex;
             try
             {
-                var releaseIndexText = await env.HttpClient.GetStringAsync(channelIndex.ChannelReleaseIndexUrl);
-                releaseIndex = JsonSerializer.Deserialize<ChannelReleaseIndex>(releaseIndexText);
+                releaseIndex = await releasesIndex.FetchChannelReleases(env.HttpClient, channelIndex);
+            }
+            catch (CryptographicException e)
+            {
+                env.Console.Warn(e.Message);
+                continue;
             }
             catch (Exception)
             {

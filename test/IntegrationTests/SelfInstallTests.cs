@@ -286,7 +286,7 @@ echo "DOTNET_ROOT: $DOTNET_ROOT"
     public async Task RealUpdateSelf() => await RunWithServer(async (mockServer, env) =>
     {
         var copiedExe = env.RealPath(DnvmEnv.DnvmExePath);
-        File.Copy(DnvmExe, copiedExe);
+        File.Copy(TestRootDnvm.Path, copiedExe);
         using var tmpDir = TestUtils.CreateTempDirectory();
         mockServer.SetArchivePath(Assets.MakeZipOrTarball(env.RealPath(UPath.Root), Path.Combine(tmpDir.Path, "dnvm")));
 
@@ -314,7 +314,7 @@ echo "DOTNET_ROOT: $DOTNET_ROOT"
             }
         };
         var copiedExe = env.RealPath(DnvmEnv.DnvmExePath);
-        File.Copy(DnvmExe, copiedExe);
+        File.Copy(TestRootDnvm.Path, copiedExe);
         using var tmpDir = TestUtils.CreateTempDirectory();
         mockServer.SetArchivePath(Assets.MakeZipOrTarball(env.RealPath(UPath.Root), Path.Combine(tmpDir.Path, "dnvm")));
 

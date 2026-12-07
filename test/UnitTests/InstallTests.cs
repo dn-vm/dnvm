@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Semver;
 using Spectre.Console.Testing;
 using Xunit;
@@ -43,6 +44,39 @@ public sealed class InstallTests
         var expectedManifest = Manifest.Empty.AddSdk(MockServer.DefaultLtsVersion);
         Assert.Equal(expectedManifest, manifest);
     });
+
+    [Fact]
+    public Task HashMatches() => RunWithServer(async (server, env) =>
+    {
+        var version = MockServer.DefaultLtsVersion;
+        using var archive = Assets.GetSdkArchive(version, version, version, version);
+        SetSdkHash(server, Convert.ToHexString(SHA512.HashData(archive)).ToLowerInvariant());
+
+        var result = await InstallCommand.Run(env, _logger, new InstallCommand.Options { SdkVersion = version });
+        Assert.Equal(InstallCommand.Result.Success, result);
+        Assert.DoesNotContain("can't be verified", ((TestConsole)env.Console).Output.ReplaceLineEndings(" "));
+    });
+
+    [Fact]
+    public Task HashMismatch() => RunWithServer(async (server, env) =>
+    {
+        var version = MockServer.DefaultLtsVersion;
+        SetSdkHash(server, new string('0', 128));
+
+        var result = await InstallCommand.Run(env, _logger, new InstallCommand.Options { SdkVersion = version });
+        Assert.Equal(InstallCommand.Result.InstallError, result);
+        Assert.Contains("doesn't match the hash", ((TestConsole)env.Console).Output.ReplaceLineEndings(" "));
+        Assert.False(env.DnvmHomeFs.DirectoryExists(DnvmEnv.GetSdkPath(DnvmEnv.DefaultSdkDirName)));
+        Assert.False(env.DnvmHomeFs.FileExists(DnvmEnv.ManifestPath));
+    });
+
+    private static void SetSdkHash(MockServer server, string hash)
+    {
+        var majorMinor = MockServer.DefaultLtsVersion.ToMajorMinor();
+        var release = server.ChannelIndexMap[majorMinor].Releases.Single();
+        var sdk = release.Sdk with { Files = [ release.Sdk.Files.Single() with { Hash = hash } ] };
+        server.ChannelIndexMap[majorMinor] = new() { Releases = [ release with { Sdk = sdk, Sdks = [ sdk ] } ] };
+    }
 
     [Fact]
     public Task AlreadyInstalled() => RunWithServer(async (server, env) =>
@@ -165,6 +199,7 @@ public sealed class InstallTests
         var manifest = await Manifest.ReadManifestUnsafe(env);
         var expectedManifest = Manifest.Empty.AddSdk(previewVersion);
         Assert.Equal(expectedManifest, manifest);
+        Assert.Contains("can't be verified", ((TestConsole)env.Console).Output.ReplaceLineEndings(" "));
     });
 
     [Fact]

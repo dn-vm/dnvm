@@ -86,8 +86,7 @@ public static partial class ManifestV5Convert
             }
 
             var channelRelease = releasesIndex.ChannelIndices.Single(r => r.MajorMinorVersion == majorMinor.ToMajorMinor());
-            channelReleaseIndex = JsonSerializer.Deserialize<ChannelReleaseIndex>(
-                await httpClient.GetStringAsync(channelRelease.ChannelReleaseIndexUrl));
+            channelReleaseIndex = await releasesIndex.FetchChannelReleases(httpClient, channelRelease);
             channelMemo[majorMinor] = channelReleaseIndex;
             return channelReleaseIndex;
         };

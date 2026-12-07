@@ -159,7 +159,16 @@ public sealed partial class UpdateCommand
                     {
                         var latestSdkVersion = SemVersion.Parse(newestAvailable.LatestSdk, SemVersionStyles.Strict);
 
-                        var result = await InstallCommand.TryGetReleaseFromIndex(env.HttpClient, releasesIndex, c, latestSdkVersion);
+                        (ChannelReleaseIndex.Component, ChannelReleaseIndex.Release)? result;
+                        try
+                        {
+                            result = await InstallCommand.TryGetReleaseFromIndex(env.HttpClient, releasesIndex, c, latestSdkVersion);
+                        }
+                        catch (Exception e) when (e is not OperationCanceledException)
+                        {
+                            env.Console.Error($"Could not fetch the releases index: {e.Message}");
+                            return CouldntFetchIndex;
+                        }
                         if (result is not ({} component, {} release))
                         {
                             env.Console.Error($"Index does not contain release for channel '{c}' with version '{latestSdkVersion}'."
@@ -274,14 +283,19 @@ public sealed partial class UpdateCommand
 
         string tempArchiveDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
 
-        await DownloadToTempAndDelete(
+        using var rootKey = KeyMgr.ParsePublicRootKey(Resources.GetRootPubContent());
+        bool success = await DownloadToTempAndDelete(
             downloads,
-            downloadDir => VerifyAndExtract(downloadDir, tempArchiveDir, archiveName)
+            downloadDir => VerifyAndExtract(_env.Console, _logger, rootKey, downloadDir, tempArchiveDir, archiveName)
         );
+        if (!success)
+        {
+            return SelfUpdateFailed;
+        }
         _logger.Log($"{tempArchiveDir} contents: {string.Join(", ", Directory.GetFiles(tempArchiveDir))}");
 
         string dnvmTmpPath = Path.Combine(tempArchiveDir, Utilities.DnvmExeName);
-        bool success = await ValidateBinary(_env.Console, _logger, dnvmTmpPath);
+        success = await ValidateBinary(_env.Console, _logger, dnvmTmpPath);
         if (!success)
         {
             return SelfUpdateFailed;
@@ -291,10 +305,18 @@ public sealed partial class UpdateCommand
     }
 
     /// <summary>
-    /// Unpack the downloaded archive to the given temp directory. The archive is expected to
-    /// have the name <param name="archiveName"/> and be located in the <param name="downloadDir"/>.
+    /// Verify the downloaded archive and unpack it to the given temp directory. The archive is
+    /// expected to have the name <param name="archiveName"/> and be located in the
+    /// <param name="downloadDir"/>. Returns false, without unpacking anything, if the archive isn't
+    /// signed by a release key that is signed by the root key.
     /// </summary>
-    private async Task VerifyAndExtract(string downloadDir, string tempArchiveDir, string archiveName)
+    public static async Task<bool> VerifyAndExtract(
+        IAnsiConsole console,
+        Logger logger,
+        KeyMgr.RootPubKey rootKey,
+        string downloadDir,
+        string tempArchiveDir,
+        string archiveName)
     {
         var relkeyPath = Path.Combine(downloadDir, ReleaseKeyFileName);
         var relkeySigPath = Path.Combine(downloadDir, ReleaseKeySigFileName);
@@ -304,45 +326,39 @@ public sealed partial class UpdateCommand
         // 2. Verify the archive signature using the release key
         // 3. Extract the archive to the temp directory
 
-        _env.Console.WriteLine("Verifying release key signature...");
-        var rootKey = KeyMgr.ParsePublicRootKey(Resources.GetRootPubContent());
+        console.WriteLine("Verifying release key signature...");
         var relKeyBytes = await File.ReadAllBytesAsync(relkeyPath);
         var relKeySig = await File.ReadAllBytesAsync(relkeySigPath);
-        bool success = KeyMgr.VerifyReleaseKey(rootKey, relKeyBytes, relKeySig);
-        if (success)
+        if (!KeyMgr.VerifyReleaseKey(rootKey, relKeyBytes, relKeySig))
         {
-            _env.Console.WriteLine("Release key signature OK");
+            console.Error("Release key signature verification FAILED. dnvm was not updated.");
+            return false;
         }
-        else
-        {
-            _env.Console.Error("Release key signature verification FAILED. This is not currently fatal, but it will be in the next release.");
-        }
+        console.WriteLine("Release key signature OK");
 
-        _env.Console.WriteLine("Verifying archive signature...");
+        console.WriteLine("Verifying archive signature...");
         var archivePath = Path.Combine(downloadDir, archiveName);
         var archiveSigPath = archivePath + ArchiveSigSuffix;
         var archiveSig = await File.ReadAllBytesAsync(archiveSigPath);
         var relKeyText = Encoding.UTF8.GetString(relKeyBytes);
         using (var archiveStream = File.OpenRead(archivePath))
         {
-            success = KeyMgr.VerifyRelease(relKeyText, archiveStream, archiveSig);
+            if (!KeyMgr.VerifyRelease(relKeyText, archiveStream, archiveSig))
+            {
+                console.Error("Archive signature verification FAILED. dnvm was not updated.");
+                return false;
+            }
         }
+        console.WriteLine("Archive signature OK");
 
-        if (success)
-        {
-            _env.Console.WriteLine("Archive signature OK");
-        }
-        else
-        {
-            _env.Console.Error("Archive signature verification FAILED. This is not currently fatal, but it will be in the next release.");
-        }
-
-        _logger.Log("Archive path: " + archivePath);
+        logger.Log("Archive path: " + archivePath);
         string? retMsg = await Utilities.ExtractArchiveToDir(archivePath, tempArchiveDir);
         if (retMsg != null)
         {
-            _env.Console.Error("Extraction failed: " + retMsg);
+            console.Error("Extraction failed: " + retMsg);
+            return false;
         }
+        return true;
     }
 
     private static async Task<(bool UpdateAvailable, DnvmReleases.Release? Releases)> CheckForSelfUpdates(
@@ -420,7 +436,7 @@ public sealed partial class UpdateCommand
         return new(artifactDownloadLink);
     }
 
-    private async Task DownloadToTempAndDelete(Uri[] uris, Func<string, Task> action)
+    private async Task<T> DownloadToTempAndDelete<T>(Uri[] uris, Func<string, Task<T>> action)
     {
         var tempFolder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         try
@@ -448,7 +464,7 @@ public sealed partial class UpdateCommand
                     await tempFile.FlushAsync();
                 }
             }
-            await action(tempFolder);
+            return await action(tempFolder);
         }
         finally
         {

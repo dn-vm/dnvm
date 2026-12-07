@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using Dnvm.Signing;
 using Semver;
@@ -26,6 +27,11 @@ public sealed class MockServer : IAsyncDisposable
         var path = Assets.MakeFakeDnvmArchive();
         return path;
     });
+
+    /// <summary>
+    /// Signs the release key of the fake dnvm release. The real dnvm doesn't trust it.
+    /// </summary>
+    public static ECDsa RootKey { get; } = ECDsa.Create(ECCurve.NamedCurves.nistP384);
 
     public Lazy<DnvmArtifacts> Artifacts { get; }
 
@@ -95,8 +101,7 @@ public sealed class MockServer : IAsyncDisposable
             var (privKey, pubKey) = KeyMgr.GenerateReleaseKey();
             using var archiveStream = File.OpenRead(path);
             var archiveSig = KeyMgr.SignRelease(privKey, archiveStream);
-            // This is a placeholder for the public key signature, which is not used in tests.
-            var pubKeySig = new byte[archiveSig.Length];
+            var pubKeySig = RootKey.SignData(Encoding.UTF8.GetBytes(pubKey), HashAlgorithmName.SHA384);
             return new DnvmArtifacts(
                 path,
                 archiveSig,

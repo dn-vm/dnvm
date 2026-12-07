@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using Dnvm.Signing;
+using Spectre.Console.Testing;
 using Xunit;
 
 namespace Dnvm.Test;
@@ -67,6 +68,54 @@ public sealed class SigningTests
         => AssertReleaseKeyVerifies(
             Path.Combine(RepoRoot(), "tools", "keys", "root-p256.pub"),
             "relkeys.pub");
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task SelfUpdateRequiresSignatures(bool signKey, bool signArchive)
+    {
+        using var root = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        using var rootPub = KeyMgr.ParsePublicRootKey(root.ExportSubjectPublicKeyInfoPem());
+        var (relPriv, relPub) = KeyMgr.GenerateReleaseKey();
+        var relPubBytes = Encoding.UTF8.GetBytes(relPub);
+
+        using var srcDir = TestUtils.CreateTempDirectory();
+        using var downloadDir = TestUtils.CreateTempDirectory();
+        using var parentDir = TestUtils.CreateTempDirectory();
+        var extractDir = Path.Combine(parentDir.Path, "extracted");
+        File.WriteAllText(Path.Combine(srcDir.Path, "dnvm"), "fake dnvm");
+        var archive = Assets.MakeZipOrTarball(srcDir.Path, Path.Combine(downloadDir.Path, "dnvm"));
+        var keyPath = Path.Combine(downloadDir.Path, UpdateCommand.ReleaseKeyFileName);
+
+        using (var archiveStream = File.OpenRead(archive))
+        {
+            var keySig = root.SignData(relPubBytes, HashAlgorithmName.SHA384);
+            var archiveSig = KeyMgr.SignRelease(relPriv, archiveStream);
+            if (!signKey)
+            {
+                keySig[0] ^= 1;
+            }
+            if (!signArchive)
+            {
+                archiveSig[0] ^= 1;
+            }
+            File.WriteAllBytes(keyPath, relPubBytes);
+            File.WriteAllBytes(keyPath + ".sig", keySig);
+            File.WriteAllBytes(archive + UpdateCommand.ArchiveSigSuffix, archiveSig);
+        }
+
+        var success = await UpdateCommand.VerifyAndExtract(
+            new TestConsole(),
+            new Logger(new StringWriter()),
+            rootPub,
+            downloadDir.Path,
+            extractDir,
+            Path.GetFileName(archive));
+
+        Assert.Equal(signKey && signArchive, success);
+        Assert.Equal(success, File.Exists(Path.Combine(extractDir, "dnvm")));
+    }
 
     private static void AssertReleaseKeyVerifies(string rootPubPath, string relKeyName)
     {

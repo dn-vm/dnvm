@@ -24,12 +24,23 @@ public sealed class UpdateTests
                 Version = startVer.WithMajor(startVer.Major + 1).ToString()
             }
         };
-        var proc = await DnvmRunner.RunAndRestoreEnv(env, SelfInstallTests.DnvmExe,
+        var proc = await DnvmRunner.RunAndRestoreEnv(env, TestRootDnvm.Path,
             $"update --self -v --dnvm-url {mockServer.DnvmReleasesUrl}");
         var output = proc.Out;
         var error = proc.Error;
         Assert.Contains("Hello from dnvm test", output);
         Assert.Equal(0, proc.ExitCode);
+    });
+
+    [Fact]
+    public Task SelfUpdateUntrustedRootKey() => TestWithServer(async (mockServer, env) =>
+    {
+        // The real dnvm doesn't trust the mock server's root key
+        var proc = await DnvmRunner.RunAndRestoreEnv(env, SelfInstallTests.DnvmExe,
+            $"update --self -v --dnvm-url {mockServer.DnvmReleasesUrl}");
+        Assert.Contains("Release key signature verification FAILED", proc.Out);
+        Assert.DoesNotContain("Hello from dnvm test", proc.Out);
+        Assert.Equal((int)UpdateCommand.Result.SelfUpdateFailed, proc.ExitCode);
     });
 
     [Fact]
@@ -44,17 +55,17 @@ public sealed class UpdateTests
                 Version = startVer.WithMajor(startVer.Major + 1).WithPrerelease("preview").ToString()
             }
         };
-        var proc = await DnvmRunner.RunAndRestoreEnv(env, SelfInstallTests.DnvmExe,
+        var proc = await DnvmRunner.RunAndRestoreEnv(env, TestRootDnvm.Path,
             $"update --self -v --dnvm-url {mockServer.DnvmReleasesUrl}");
         var output = proc.Out;
         var error = proc.Error;
         Assert.Contains("dnvm is up-to-date", output, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, proc.ExitCode);
 
-        proc = await DnvmRunner.RunAndRestoreEnv(env, SelfInstallTests.DnvmExe, "--enable-dnvm-previews");
+        proc = await DnvmRunner.RunAndRestoreEnv(env, TestRootDnvm.Path, "--enable-dnvm-previews");
         Assert.Equal(0, proc.ExitCode);
 
-        proc = await DnvmRunner.RunAndRestoreEnv(env, SelfInstallTests.DnvmExe,
+        proc = await DnvmRunner.RunAndRestoreEnv(env, TestRootDnvm.Path,
             $"update --self -v --dnvm-url {mockServer.DnvmReleasesUrl}");
         output = proc.Out;
         error = proc.Error;

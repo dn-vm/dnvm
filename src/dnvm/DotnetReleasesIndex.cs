@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -103,7 +104,17 @@ public partial record ChannelReleaseIndex
 
 public partial record DotnetReleasesIndex
 {
+    /// <summary>
+    /// True if this index was signed by Microsoft. Everything it points to must be signed as well.
+    /// </summary>
+    internal bool IsSigned { get; init; } = false;
+
     public const string ReleasesUrlSuffix = "/release-metadata/releases-index.json";
+
+    /// <summary>
+    /// Fetch the index from the first feed that has one. The default feeds must be signed by
+    /// Microsoft. Other feeds were chosen by the user, and don't have to be.
+    /// </summary>
     public async static Task<DotnetReleasesIndex> FetchLatestIndex(
         ScopedHttpClient client,
         IEnumerable<string> feeds,
@@ -118,11 +129,16 @@ public partial record DotnetReleasesIndex
             );
             if (response.IsSuccessStatusCode)
             {
-                return JsonSerializer.Deserialize<DotnetReleasesIndex>(
-                    await CancelScope.WithTimeoutAfter(DnvmEnv.DefaultTimeout,
-                        async _ => await response.Content.ReadAsStringAsync()
-                    )
+                var content = await CancelScope.WithTimeoutAfter(DnvmEnv.DefaultTimeout,
+                    _ => response.Content.ReadAsByteArrayAsync()
                 );
+                var mustBeSigned = DnvmEnv.DefaultDotnetFeedUrls.Contains(feed.TrimEnd('/'));
+                if (mustBeSigned)
+                {
+                    await SignedMetadata.Verify(client, adjustedUrl, content);
+                }
+                var index = JsonSerializer.Deserialize<DotnetReleasesIndex>(SignedMetadata.Decode(content));
+                return index with { IsSigned = mustBeSigned };
             }
             else
             {
@@ -131,6 +147,20 @@ public partial record DotnetReleasesIndex
         }
         lastResponse!.EnsureSuccessStatusCode();
         throw ExceptionUtilities.Unreachable;
+    }
+
+    /// <summary>
+    /// Fetch the releases of the given channel.
+    /// </summary>
+    public async Task<ChannelReleaseIndex> FetchChannelReleases(ScopedHttpClient client, ChannelIndex channel)
+    {
+        var url = channel.ChannelReleaseIndexUrl;
+        var content = await client.GetByteArrayAsync(url);
+        if (IsSigned)
+        {
+            await SignedMetadata.Verify(client, url, content);
+        }
+        return JsonSerializer.Deserialize<ChannelReleaseIndex>(SignedMetadata.Decode(content));
     }
 
     public ChannelIndex? GetChannelIndex(Channel c)
