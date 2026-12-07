@@ -168,8 +168,10 @@ public static partial class InstallCommand
         }
 
         var ridString = Utilities.CurrentRID.ToString();
-        var downloadFile = sdkComponent.Files.Single(f => f.Rid == ridString && f.Url.EndsWith(Utilities.ZipSuffix));
-        var link = downloadFile.Url;
+        if (FindDownloadUrl(env.Console, sdkComponent) is not { } link)
+        {
+            return Result.InstallError;
+        }
         logger.Log("Download link: " + link);
 
         env.Console.WriteLine($"Downloading SDK {sdkVersion} for {ridString}");
@@ -298,7 +300,23 @@ public static partial class InstallCommand
     internal enum InstallError
     {
         DownloadFailed,
-        ExtractFailed
+        ExtractFailed,
+        NotAvailableForRid
+    }
+
+    /// <summary>
+    /// Returns the URL of the SDK archive for the current RID. If there isn't one, prints an error
+    /// and returns null.
+    /// </summary>
+    internal static string? FindDownloadUrl(IAnsiConsole console, ChannelReleaseIndex.Component sdk)
+    {
+        var rid = Utilities.CurrentRID.ToString();
+        var file = sdk.Files.SingleOrDefault(f => f.Rid == rid && f.Url.EndsWith(Utilities.ZipSuffix));
+        if (file is null)
+        {
+            console.Error($"SDK version {sdk.Version} is not available for {rid}.");
+        }
+        return file?.Url;
     }
 
     /// <summary>
@@ -318,8 +336,10 @@ public static partial class InstallCommand
 
         var ridString = Utilities.CurrentRID.ToString();
         var sdkInstallPath = UPath.Root / sdkDir.Name;
-        var downloadFile = sdkComponent.Files.Single(f => f.Rid == ridString && f.Url.EndsWith(Utilities.ZipSuffix));
-        var link = downloadFile.Url;
+        if (FindDownloadUrl(env.Console, sdkComponent) is not { } link)
+        {
+            return InstallError.NotAvailableForRid;
+        }
         logger.Log("Download link: " + link);
 
         env.Console.WriteLine($"Downloading SDK {sdkVersion} for {ridString}");

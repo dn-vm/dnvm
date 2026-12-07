@@ -332,6 +332,28 @@ public sealed class InstallTests
         Assert.Equal(InstallCommand.Result.Success, result);
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SdkNotAvailableForRid(bool customDir) => RunWithServer(async (server, env) =>
+    {
+        var majorMinor = MockServer.DefaultLtsVersion.ToMajorMinor();
+        var index = server.ChannelIndexMap[majorMinor];
+        var release = index.Releases.Single();
+        var newSdk = release.Sdk with { Files = [ release.Sdk.Files[0] with { Rid = "other-rid" } ] };
+        server.ChannelIndexMap[majorMinor] = index with {
+            Releases = [ release with { Sdk = newSdk, Sdks = [ newSdk ] } ]
+        };
+
+        var result = await InstallCommand.Run(env, _logger, new InstallCommand.Options
+        {
+            SdkVersion = MockServer.DefaultLtsVersion,
+            TargetDir = customDir ? (UPath.Root / "dotnet", new MemoryFileSystem()) : null
+        });
+        Assert.Equal(InstallCommand.Result.InstallError, result);
+        Assert.Contains("is not available for", ((TestConsole)env.Console).Output);
+    });
+
     [Fact]
     public Task InstallToCustomDirectory() => RunWithServer(async (server, env) =>
     {

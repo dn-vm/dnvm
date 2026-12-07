@@ -254,11 +254,8 @@ public static partial class RestoreCommand
         }
 
         console.WriteLine($"Found version {sdk.Version} in global.json. Selected version {release.Sdk.Version} based on roll forward rules.");
-        var rid = Utilities.CurrentRID.ToString();
-        var downloadUrl = release.Sdk.Files.SingleOrDefault(f => f.Rid == rid && f.Url.EndsWith(Utilities.ZipSuffix))?.Url;
-        if (downloadUrl is null)
+        if (InstallCommand.FindDownloadUrl(console, release.Sdk) is not { } downloadUrl)
         {
-            console.Error($"SDK version {release.Sdk.Version} is not available for {rid}.");
             return Error.CantFindRequestedVersion;
         }
 
