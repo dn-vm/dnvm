@@ -55,7 +55,8 @@ public partial record DotnetReleasesIndex
     }
 }
 
-[GenerateSerde]
+[GenerateSerialize]
+[GenerateDeserialize(As = typeof(RawIndex))]
 public partial record ChannelReleaseIndex
 {
     public static readonly ChannelReleaseIndex Empty = new() { Releases = [ ] };
@@ -66,7 +67,7 @@ public partial record ChannelReleaseIndex
 
     public required EqArray<Release> Releases { get; init; }
 
-    [GenerateSerde]
+    [GenerateSerialize]
     [SerdeTypeOptions(MemberFormat = MemberFormat.KebabCase)]
     public partial record Release()
     {
@@ -79,6 +80,67 @@ public partial record ChannelReleaseIndex
         public required Component AspNetCore { get; init; }
         [SerdeMemberOptions(Rename = "windowsdesktop")]
         public required Component WindowsDesktop { get; init; }
+    }
+
+    /// <summary>
+    /// The index as it appears in the release metadata. Incomplete releases are skipped when
+    /// converting to <see cref="ChannelReleaseIndex"/>.
+    /// </summary>
+    [GenerateDeserialize]
+    internal sealed partial record RawIndex
+    {
+        public required EqArray<RawRelease> Releases { get; init; }
+
+        public static explicit operator ChannelReleaseIndex(RawIndex raw) => new()
+        {
+            Releases = raw.Releases.Select(r => r.ToRelease()).OfType<Release>().ToEq()
+        };
+    }
+
+    /// <summary>
+    /// A <see cref="Release"/> as it appears in the release metadata. Many releases in the 3.1 and
+    /// earlier channels are missing some of their components.
+    /// </summary>
+    [GenerateDeserialize]
+    [SerdeTypeOptions(MemberFormat = MemberFormat.KebabCase)]
+    internal sealed partial record RawRelease
+    {
+        [SerdeMemberOptions(DeserializeProxy = typeof(SemVersionProxy))]
+        public required SemVersion ReleaseVersion { get; init; }
+        public Component? Runtime { get; init; }
+        public Component? Sdk { get; init; }
+        public EqArray<Component>? Sdks { get; init; }
+        [SerdeMemberOptions(Rename = "aspnetcore-runtime")]
+        public Component? AspNetCore { get; init; }
+        [SerdeMemberOptions(Rename = "windowsdesktop")]
+        public Component? WindowsDesktop { get; init; }
+
+        /// <summary>
+        /// Returns null if any component is missing.
+        /// </summary>
+        public Release? ToRelease()
+        {
+            if (this is not
+                {
+                    Runtime: { } runtime,
+                    Sdk: { } sdk,
+                    Sdks: { } sdks,
+                    AspNetCore: { } aspNetCore,
+                    WindowsDesktop: { } windowsDesktop
+                })
+            {
+                return null;
+            }
+            return new Release
+            {
+                ReleaseVersion = ReleaseVersion,
+                Runtime = runtime,
+                Sdk = sdk,
+                Sdks = sdks,
+                AspNetCore = aspNetCore,
+                WindowsDesktop = windowsDesktop
+            };
+        }
     }
 
     [GenerateSerde]
@@ -97,7 +159,10 @@ public partial record ChannelReleaseIndex
     {
         public required string Name { get; init; }
         public required string Url { get; init; }
-        public required string Rid { get; init; }
+        /// <summary>
+        /// Missing for some files in old releases.
+        /// </summary>
+        public string? Rid { get; init; } = null;
         public string? Hash { get; init; } = null;
     }
 }

@@ -202,10 +202,11 @@ public static partial class RestoreCommand
         var rollForward = sdk.RollForward ?? GlobalJsonSubset.SdkSubset.RollForwardOptions.LatestPatch;
         var allowPrerelease = sdk.AllowPrerelease ?? true;
 
-        DotnetReleasesIndex versionIndex;
+        List<ChannelReleaseIndex.Release> releases;
         try
         {
-            versionIndex = await DotnetReleasesIndex.FetchLatestIndex(env.HttpClient, env.DotnetFeedUrls);
+            var versionIndex = await DotnetReleasesIndex.FetchLatestIndex(env.HttpClient, env.DotnetFeedUrls);
+            releases = await GetSortedReleases(env.HttpClient, versionIndex, allowPrerelease, version.ToMajorMinor());
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -216,8 +217,6 @@ public static partial class RestoreCommand
         // Find the best SDK to match the roll-forward policy.
 
         var installDir = globalJsonPath.GetDirectory() / ".dotnet";
-
-        var releases = await GetSortedReleases(env.HttpClient, versionIndex, allowPrerelease, sdk.Version.ToMajorMinor());
 
         ChannelReleaseIndex.Release? Search(Comparison<SemVersion> comparer, bool preferExact)
         {
@@ -255,7 +254,10 @@ public static partial class RestoreCommand
         }
 
         console.WriteLine($"Found version {sdk.Version} in global.json. Selected version {release.Sdk.Version} based on roll forward rules.");
-        var downloadFile = release.Sdk.Files.Single(f => f.Rid == Utilities.CurrentRID.ToString() && f.Url.EndsWith(Utilities.ZipSuffix));
+        if (InstallCommand.FindDownloadFile(console, release.Sdk) is not { } downloadFile)
+        {
+            return Error.CantFindRequestedVersion;
+        }
 
         if (options.Local)
         {

@@ -51,6 +51,11 @@ public sealed class MockServer : IAsyncDisposable
     /// </summary>
     public Dictionary<string, ChannelReleaseIndex> ChannelIndexMap { get; } = new();
 
+    /// <summary>
+    /// Map from major.minor version to raw JSON, served instead of the entry in <see cref="ChannelIndexMap"/>.
+    /// </summary>
+    public Dictionary<string, string> RawChannelIndexMap { get; } = new();
+
     private string GetChannelIndexPath(string majorMinor) => $"release-metadata/{majorMinor}/index.json";
     public string GetChannelIndexUrl(string majorMinor) => PrefixString + GetChannelIndexPath(majorMinor);
 
@@ -266,6 +271,10 @@ public sealed class MockServer : IAsyncDisposable
                         );
                     }
                 }
+            }
+            foreach (var (version, json) in RawChannelIndexMap)
+            {
+                routes["/" + GetChannelIndexPath(version)] = WriteJson(json);
             }
             foreach (var channelIndex in ReleasesIndexJson.ChannelIndices)
             {
