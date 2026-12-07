@@ -55,7 +55,8 @@ public partial record DotnetReleasesIndex
     }
 }
 
-[GenerateSerde]
+[GenerateSerialize]
+[GenerateDeserialize(As = typeof(RawIndex))]
 public partial record ChannelReleaseIndex
 {
     public static readonly ChannelReleaseIndex Empty = new() { Releases = [ ] };
@@ -64,11 +65,6 @@ public partial record ChannelReleaseIndex
         Releases = Releases.Add(release)
     };
 
-    /// <summary>
-    /// The releases in this channel. Incomplete releases are skipped during deserialization, see
-    /// <see cref="RawRelease"/>.
-    /// </summary>
-    [SerdeMemberOptions(DeserializeProxy = typeof(CompleteReleasesProxy))]
     public required EqArray<Release> Releases { get; init; }
 
     [GenerateSerialize]
@@ -84,6 +80,21 @@ public partial record ChannelReleaseIndex
         public required Component AspNetCore { get; init; }
         [SerdeMemberOptions(Rename = "windowsdesktop")]
         public required Component WindowsDesktop { get; init; }
+    }
+
+    /// <summary>
+    /// The index as it appears in the release metadata. Incomplete releases are skipped when
+    /// converting to <see cref="ChannelReleaseIndex"/>.
+    /// </summary>
+    [GenerateDeserialize]
+    internal sealed partial record RawIndex
+    {
+        public required EqArray<RawRelease> Releases { get; init; }
+
+        public static explicit operator ChannelReleaseIndex(RawIndex raw) => new()
+        {
+            Releases = raw.Releases.Select(r => r.ToRelease()).OfType<Release>().ToEq()
+        };
     }
 
     /// <summary>
@@ -130,21 +141,6 @@ public partial record ChannelReleaseIndex
                 WindowsDesktop = windowsDesktop
             };
         }
-    }
-
-    /// <summary>
-    /// Deserializes a list of releases, skipping the incomplete ones.
-    /// </summary>
-    private sealed class CompleteReleasesProxy : IDeserializeProvider<EqArray<Release>>, IDeserialize<EqArray<Release>>
-    {
-        private static readonly IDeserialize<EqArray<RawRelease>> s_raw = EqArrayProxy.De<RawRelease, RawRelease>.Instance;
-
-        static IDeserialize<EqArray<Release>> IDeserializeProvider<EqArray<Release>>.Instance { get; } = new CompleteReleasesProxy();
-
-        public ISerdeInfo SerdeInfo => s_raw.SerdeInfo;
-
-        public EqArray<Release> Deserialize(IDeserializer deserializer)
-            => s_raw.Deserialize(deserializer).Select(r => r.ToRelease()).OfType<Release>().ToEq();
     }
 
     [GenerateSerde]
