@@ -202,7 +202,16 @@ Proceeding without SDK installation.
         var latestSdkVersion = SemVersion.Parse(latestChannelIndex.LatestSdk, SemVersionStyles.Strict);
         console.WriteLine("Found latest version: " + latestSdkVersion);
 
-        var result = await InstallCommand.TryGetReleaseFromIndex(dnvmEnv.HttpClient, versionIndex, channel, latestSdkVersion);
+        (ChannelReleaseIndex.Component, ChannelReleaseIndex.Release)? result;
+        try
+        {
+            result = await InstallCommand.TryGetReleaseFromIndex(dnvmEnv.HttpClient, versionIndex, channel, latestSdkVersion);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            console.Error($"Could not fetch the releases index: {e.Message}");
+            return Result.CouldntFetchIndex;
+        }
         if (result is not ({} component, {} release))
         {
             throw new InvalidOperationException($"Could not find release {latestSdkVersion} in index. This is a bug.");

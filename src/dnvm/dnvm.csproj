@@ -3,6 +3,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <InvariantGlobalization>true</InvariantGlobalization>
     <PublishAot>true</PublishAot>
@@ -10,6 +11,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)external/dotnetup/*.cs" LinkBase="external/dotnetup" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources/digicert-trusted-root-g4.pem" />
     <EmbeddedResource Include="Resources/env.sh" />
     <EmbeddedResource Include="Resources/root-p384.pub" />
   </ItemGroup>
@@ -24,6 +34,7 @@
     <PackageReference Include="StaticCs" />
     <PackageReference Include="StaticCs.Collections" />
     <PackageReference Include="StaticCs.Result" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <PackageReference Include="zio" />
   </ItemGroup>
 

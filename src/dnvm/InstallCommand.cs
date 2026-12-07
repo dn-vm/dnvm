@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Semver;
 using Serde;
@@ -110,10 +111,12 @@ public static partial class InstallCommand
             return Result.Success;
         }
 
-        DotnetReleasesIndex versionIndex;
+        (ChannelReleaseIndex.Component, ChannelReleaseIndex.Release)? result;
         try
         {
-            versionIndex = await DotnetReleasesIndex.FetchLatestIndex(env.HttpClient, env.DotnetFeedUrls);
+            var versionIndex = await DotnetReleasesIndex.FetchLatestIndex(env.HttpClient, env.DotnetFeedUrls);
+            result = await TryGetReleaseFromIndex(env.HttpClient, versionIndex, channel, sdkVersion)
+                ?? await TryGetReleaseFromServer(env, sdkVersion);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -121,8 +124,6 @@ public static partial class InstallCommand
             return Result.CouldntFetchReleaseIndex;
         }
 
-        var result = await TryGetReleaseFromIndex(env.HttpClient, versionIndex, channel, sdkVersion)
-            ?? await TryGetReleaseFromServer(env, sdkVersion);
         if (result is not ({ } sdkComponent, { } release))
         {
             console.Error($"SDK version '{sdkVersion}' could not be found in .NET releases index or server.");
@@ -147,10 +148,13 @@ public static partial class InstallCommand
     )
     {
         var console = env.Console;
-        DotnetReleasesIndex versionIndex;
+        var channel = new Channel.VersionedMajorMinor(sdkVersion.Major, sdkVersion.Minor);
+        (ChannelReleaseIndex.Component, ChannelReleaseIndex.Release)? result;
         try
         {
-            versionIndex = await DotnetReleasesIndex.FetchLatestIndex(env.HttpClient, env.DotnetFeedUrls);
+            var versionIndex = await DotnetReleasesIndex.FetchLatestIndex(env.HttpClient, env.DotnetFeedUrls);
+            result = await TryGetReleaseFromIndex(env.HttpClient, versionIndex, channel, sdkVersion)
+                ?? await TryGetReleaseFromServer(env, sdkVersion);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -158,9 +162,6 @@ public static partial class InstallCommand
             return Result.CouldntFetchReleaseIndex;
         }
 
-        var channel = new Channel.VersionedMajorMinor(sdkVersion.Major, sdkVersion.Minor);
-        var result = await TryGetReleaseFromIndex(env.HttpClient, versionIndex, channel, sdkVersion)
-            ?? await TryGetReleaseFromServer(env, sdkVersion);
         if (result is not ({ } sdkComponent, { } release))
         {
             console.Error($"SDK version '{sdkVersion}' could not be found in .NET releases index or server.");
@@ -168,11 +169,11 @@ public static partial class InstallCommand
         }
 
         var ridString = Utilities.CurrentRID.ToString();
-        if (FindDownloadUrl(env.Console, sdkComponent) is not { } link)
+        if (FindDownloadFile(env.Console, sdkComponent) is not { } downloadFile)
         {
             return Result.InstallError;
         }
-        logger.Log("Download link: " + link);
+        logger.Log("Download link: " + downloadFile.Url);
 
         env.Console.WriteLine($"Downloading SDK {sdkVersion} for {ridString}");
         var err = await InstallSdkToDir(
@@ -180,7 +181,7 @@ public static partial class InstallCommand
             release.Runtime.Version,
             env.HttpClient,
             env.Console,
-            link,
+            downloadFile,
             targetFs,
             dir,
             env.TempFs,
@@ -200,8 +201,7 @@ public static partial class InstallCommand
     {
         if (versionIndex.GetChannelIndex(channel) is { } channelIndex)
         {
-            var channelReleaseIndexText = await httpClient.GetStringAsync(channelIndex.ChannelReleaseIndexUrl);
-            var releaseIndex = JsonSerializer.Deserialize<ChannelReleaseIndex>(channelReleaseIndexText);
+            var releaseIndex = await versionIndex.FetchChannelReleases(httpClient, channelIndex);
             var result =
                 from r in releaseIndex.Releases
                 from sdk in r.Sdks
@@ -218,10 +218,19 @@ public static partial class InstallCommand
     }
 
 
+    /// <summary>
+    /// Look for a build that isn't in the releases index, like a daily build. These aren't signed, so
+    /// only prerelease versions are allowed. Stable versions must come from the index.
+    /// </summary>
     internal static async Task<(ChannelReleaseIndex.Component, ChannelReleaseIndex.Release)?> TryGetReleaseFromServer(
         DnvmEnv env,
         SemVersion sdkVersion)
     {
+        if (!sdkVersion.IsPrerelease)
+        {
+            return null;
+        }
+
         foreach (var feedUrl in env.DotnetFeedUrls)
         {
             var downloadUrl = $"{feedUrl.TrimEnd('/')}/Sdk/{sdkVersion}/productCommit-{Utilities.CurrentRID}.json";
@@ -300,15 +309,16 @@ public static partial class InstallCommand
     internal enum InstallError
     {
         DownloadFailed,
+        VerificationFailed,
         ExtractFailed,
         NotAvailableForRid
     }
 
     /// <summary>
-    /// Returns the URL of the SDK archive for the current RID. If there isn't one, prints an error
+    /// Returns the SDK archive for the current RID. If there isn't one, prints an error
     /// and returns null.
     /// </summary>
-    internal static string? FindDownloadUrl(IAnsiConsole console, ChannelReleaseIndex.Component sdk)
+    internal static ChannelReleaseIndex.File? FindDownloadFile(IAnsiConsole console, ChannelReleaseIndex.Component sdk)
     {
         var rid = Utilities.CurrentRID.ToString();
         var file = sdk.Files.SingleOrDefault(f => f.Rid == rid && f.Url.EndsWith(Utilities.ZipSuffix));
@@ -316,7 +326,7 @@ public static partial class InstallCommand
         {
             console.Error($"SDK version {sdk.Version} is not available for {rid}.");
         }
-        return file?.Url;
+        return file;
     }
 
     /// <summary>
@@ -336,11 +346,11 @@ public static partial class InstallCommand
 
         var ridString = Utilities.CurrentRID.ToString();
         var sdkInstallPath = UPath.Root / sdkDir.Name;
-        if (FindDownloadUrl(env.Console, sdkComponent) is not { } link)
+        if (FindDownloadFile(env.Console, sdkComponent) is not { } downloadFile)
         {
             return InstallError.NotAvailableForRid;
         }
-        logger.Log("Download link: " + link);
+        logger.Log("Download link: " + downloadFile.Url);
 
         env.Console.WriteLine($"Downloading SDK {sdkVersion} for {ridString}");
         var curMuxerVersion = manifest.MuxerVersion(sdkDir);
@@ -350,7 +360,7 @@ public static partial class InstallCommand
             release.Runtime.Version,
             env.HttpClient,
             env.Console,
-            link,
+            downloadFile,
             env.DnvmHomeFs,
             sdkInstallPath,
             env.TempFs,
@@ -397,7 +407,7 @@ public static partial class InstallCommand
         SemVersion runtimeVersion,
         ScopedHttpClient httpClient,
         IAnsiConsole console,
-        string downloadUrl,
+        ChannelReleaseIndex.File downloadFile,
         IFileSystem destFs,
         UPath destPath,
         IFileSystem tempFs,
@@ -417,13 +427,23 @@ public static partial class InstallCommand
             console,
             logger,
             archivePath,
-            downloadUrl,
+            downloadFile.Url,
             "Downloading SDK");
 
         if (downloadError is not null)
         {
             console.Error(downloadError);
             return InstallError.DownloadFailed;
+        }
+
+        if (string.IsNullOrEmpty(downloadFile.Hash))
+        {
+            console.Warn($"The .NET release metadata has no hash for '{downloadFile.Url}', so it can't be verified. This is expected for daily builds.");
+        }
+        else if (!await MatchesHash(archivePath, downloadFile.Hash))
+        {
+            console.Error($"'{downloadFile.Url}' doesn't match the hash in the .NET release metadata. The SDK was not installed.");
+            return InstallError.VerificationFailed;
         }
 
         console.WriteLine($"Installing to DNVM_HOME{destPath}");
@@ -463,6 +483,13 @@ public static partial class InstallCommand
         }
 
         return null;
+    }
+
+    private static async Task<bool> MatchesHash(string path, string sha512)
+    {
+        using var file = File.OpenRead(path);
+        var hash = Convert.ToHexString(await SHA512.HashDataAsync(file, CancelScope.Current.Token));
+        return hash.Equals(sha512, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static string ConstructArchiveName(

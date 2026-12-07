@@ -1,2 +1,3 @@
 # Signatures cover the exact bytes of these files, so never convert line endings.
 tools/keys/** -text
+test/Shared/assets/** -text

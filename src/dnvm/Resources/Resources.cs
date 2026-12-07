@@ -19,4 +19,7 @@ internal static class Resources
 
     public static string GetRootPubContent()
         => ReadResource("dnvm.Resources.root-p384.pub");
+
+    public static string GetDigiCertRootContent()
+        => ReadResource("dnvm.Resources.digicert-trusted-root-g4.pem");
 }

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Semver;
 using Serde.Json;
@@ -17,18 +18,17 @@ public static class ListRemoteCommand
         var console = env.Console;
         var feedUrls = args.FeedUrl is not null ? new[] { args.FeedUrl } : env.DotnetFeedUrls;
 
-        DotnetReleasesIndex releasesIndex;
+        List<SdkVersionInfo> sdkVersions;
         try
         {
-            releasesIndex = await DotnetReleasesIndex.FetchLatestIndex(env.HttpClient, feedUrls);
+            var releasesIndex = await DotnetReleasesIndex.FetchLatestIndex(env.HttpClient, feedUrls);
+            sdkVersions = await GetRemoteSdkVersions(env, releasesIndex);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             console.Error($"Could not fetch the releases index: {e.Message}");
             return 1;
         }
-
-        var sdkVersions = await GetRemoteSdkVersions(env, releasesIndex);
 
         PrintRemoteSdks(console, sdkVersions);
 
@@ -63,12 +63,11 @@ public static class ListRemoteCommand
             ChannelReleaseIndex releaseIndex;
             try
             {
-                var releaseIndexText = await env.HttpClient.GetStringAsync(channelIndex.ChannelReleaseIndexUrl);
-                releaseIndex = JsonSerializer.Deserialize<ChannelReleaseIndex>(releaseIndexText);
+                releaseIndex = await releasesIndex.FetchChannelReleases(env.HttpClient, channelIndex);
             }
-            catch (Exception)
+            catch (Exception e) when (e is not CryptographicException)
             {
-                // Skip channels that fail to fetch
+                // Skip channels that fail to fetch, but not ones with a bad signature
                 continue;
             }
 

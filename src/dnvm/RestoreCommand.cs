@@ -254,7 +254,7 @@ public static partial class RestoreCommand
         }
 
         console.WriteLine($"Found version {sdk.Version} in global.json. Selected version {release.Sdk.Version} based on roll forward rules.");
-        if (InstallCommand.FindDownloadUrl(console, release.Sdk) is not { } downloadUrl)
+        if (InstallCommand.FindDownloadFile(console, release.Sdk) is not { } downloadFile)
         {
             return Error.CantFindRequestedVersion;
         }
@@ -266,7 +266,7 @@ public static partial class RestoreCommand
                 release.Sdk.Version,
                 env.HttpClient,
                 env.Console,
-                downloadUrl,
+                downloadFile,
                 env.CwdFs,
                 installDir,
                 env.TempFs,
@@ -470,7 +470,7 @@ public static partial class RestoreCommand
             {
                 continue;
             }
-            var index = JsonSerializer.Deserialize<ChannelReleaseIndex>(await httpClient.GetStringAsync(releaseIndex.ChannelReleaseIndexUrl));
+            var index = await versionIndex.FetchChannelReleases(httpClient, releaseIndex);
             foreach (var release in index.Releases)
             {
                 foreach (var sdk in release.Sdks)
