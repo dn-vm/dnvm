@@ -203,6 +203,23 @@ public sealed class InstallTests
     });
 
     [Fact]
+    public Task StableVersionMustBeInIndex() => RunWithServer(async (server, env) =>
+    {
+        var version = SemVersion("192.192.192");
+        server.RegisterDailyBuild(version);
+
+        var result = await InstallCommand.Run(env, _logger, new InstallCommand.Options { SdkVersion = version });
+        Assert.Equal(InstallCommand.Result.UnknownChannel, result);
+
+        result = await InstallCommand.Run(env, _logger, new InstallCommand.Options
+        {
+            SdkVersion = version,
+            TargetDir = (UPath.Root / "dotnet", new MemoryFileSystem())
+        });
+        Assert.Equal(InstallCommand.Result.UnknownChannel, result);
+    });
+
+    [Fact]
     public Task InstallWhileDotnetRunning() => RunWithServer(async (server, env) =>
     {
         Assert.True(env.IsPhysicalDnvmHome);

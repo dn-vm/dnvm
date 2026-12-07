@@ -215,10 +215,19 @@ public static partial class InstallCommand
     }
 
 
+    /// <summary>
+    /// Look for a build that isn't in the releases index, like a daily build. These aren't signed, so
+    /// only prerelease versions are allowed. Stable versions must come from the index.
+    /// </summary>
     internal static async Task<(ChannelReleaseIndex.Component, ChannelReleaseIndex.Release)?> TryGetReleaseFromServer(
         DnvmEnv env,
         SemVersion sdkVersion)
     {
+        if (!sdkVersion.IsPrerelease)
+        {
+            return null;
+        }
+
         foreach (var feedUrl in env.DotnetFeedUrls)
         {
             var downloadUrl = $"{feedUrl.TrimEnd('/')}/Sdk/{sdkVersion}/productCommit-{Utilities.CurrentRID}.json";
