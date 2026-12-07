@@ -698,6 +698,104 @@ public sealed class RestoreTests
         }
     });
 
+    /// <summary>
+    /// Old channels contain releases with missing or null components, and files without a RID.
+    /// Those releases should be skipped, without affecting the rest of the channel.
+    /// </summary>
+    private static void RegisterOldChannel(MockServer server)
+    {
+        var release = server.RegisterReleaseVersion(new(2, 1, 100), "lts", "eol");
+        var component = """{ "version": "2.1.50", "files": [ { "name": "a.pkg", "rid": null, "url": "a.pkg" }, { "name": "b.pkg", "url": "b.pkg" } ] }""";
+        server.RawChannelIndexMap["2.1"] = $$"""
+        {
+            "releases": [
+                { "release-version": "2.1.50", "sdk": {{component}} },
+                { "release-version": "2.1.50", "runtime": null, "sdk": {{component}}, "sdks": null, "aspnetcore-runtime": null, "windowsdesktop": null },
+                {{Serde.Json.JsonSerializer.Serialize(release)}}
+            ]
+        }
+        """;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IncompleteReleasesVersionNotFound(bool isLocalInstall) => await TestUtils.RunWithServer(async (server, env) =>
+    {
+        RegisterOldChannel(server);
+        env.CwdFs.WriteAllText(env.Cwd / "global.json", """
+        {
+            "sdk": {
+                "version": "0.0.0",
+                "rollForward": "disable"
+            }
+        }
+        """);
+
+        var restoreResult = await RestoreCommand.Run(env, _logger, new DnvmSubCommand.RestoreArgs() { Local = isLocalInstall });
+        Assert.Equal(RestoreCommand.Error.CantFindRequestedVersion, restoreResult);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IncompleteReleasesSkipped(bool isLocalInstall) => await TestUtils.RunWithServer(async (server, env) =>
+    {
+        RegisterOldChannel(server);
+        env.CwdFs.WriteAllText(env.Cwd / "global.json", """
+        {
+            "sdk": {
+                "version": "2.1.100"
+            }
+        }
+        """);
+
+        var restoreResult = await RestoreCommand.Run(env, _logger, new DnvmSubCommand.RestoreArgs() { Local = isLocalInstall });
+        Assert.Equal(new SemVersion(2, 1, 100), restoreResult);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MalformedChannelIndex(bool isLocalInstall) => await TestUtils.RunWithServer(async (server, env) =>
+    {
+        server.RawChannelIndexMap[MockServer.DefaultLtsVersion.ToMajorMinor()] = "{}";
+        env.CwdFs.WriteAllText(env.Cwd / "global.json", $$"""
+        {
+            "sdk": {
+                "version": "{{MockServer.DefaultLtsVersion}}"
+            }
+        }
+        """);
+
+        var restoreResult = await RestoreCommand.Run(env, _logger, new DnvmSubCommand.RestoreArgs() { Local = isLocalInstall });
+        Assert.Equal(RestoreCommand.Error.CouldntFetchReleaseIndex, restoreResult);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SdkNotAvailableForRid(bool isLocalInstall) => await TestUtils.RunWithServer(async (server, env) =>
+    {
+        var majorMinor = MockServer.DefaultLtsVersion.ToMajorMinor();
+        var index = server.ChannelIndexMap[majorMinor];
+        var release = index.Releases.Single();
+        var newSdk = release.Sdk with { Files = [ release.Sdk.Files[0] with { Rid = "other-rid" } ] };
+        server.ChannelIndexMap[majorMinor] = index with {
+            Releases = [ release with { Sdk = newSdk, Sdks = [ newSdk ] } ]
+        };
+        env.CwdFs.WriteAllText(env.Cwd / "global.json", $$"""
+        {
+            "sdk": {
+                "version": "{{MockServer.DefaultLtsVersion}}"
+            }
+        }
+        """);
+
+        var restoreResult = await RestoreCommand.Run(env, _logger, new DnvmSubCommand.RestoreArgs() { Local = isLocalInstall });
+        Assert.Equal(RestoreCommand.Error.CantFindRequestedVersion, restoreResult);
+    });
+
     [Theory]
     [InlineData(true, "major")]
     [InlineData(false, "minor")]

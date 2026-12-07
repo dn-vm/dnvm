@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -63,9 +64,14 @@ public partial record ChannelReleaseIndex
         Releases = Releases.Add(release)
     };
 
+    /// <summary>
+    /// The releases in this channel. Incomplete releases are skipped during deserialization, see
+    /// <see cref="RawRelease"/>.
+    /// </summary>
+    [SerdeMemberOptions(DeserializeProxy = typeof(CompleteReleasesProxy))]
     public required EqArray<Release> Releases { get; init; }
 
-    [GenerateSerde]
+    [GenerateSerialize]
     [SerdeTypeOptions(MemberFormat = MemberFormat.KebabCase)]
     public partial record Release()
     {
@@ -78,6 +84,67 @@ public partial record ChannelReleaseIndex
         public required Component AspNetCore { get; init; }
         [SerdeMemberOptions(Rename = "windowsdesktop")]
         public required Component WindowsDesktop { get; init; }
+    }
+
+    /// <summary>
+    /// A <see cref="Release"/> as it appears in the release metadata. Many releases in the 3.1 and
+    /// earlier channels are missing some of their components.
+    /// </summary>
+    [GenerateDeserialize]
+    [SerdeTypeOptions(MemberFormat = MemberFormat.KebabCase)]
+    internal sealed partial record RawRelease
+    {
+        [SerdeMemberOptions(DeserializeProxy = typeof(SemVersionProxy))]
+        public required SemVersion ReleaseVersion { get; init; }
+        public Component? Runtime { get; init; }
+        public Component? Sdk { get; init; }
+        public EqArray<Component>? Sdks { get; init; }
+        [SerdeMemberOptions(Rename = "aspnetcore-runtime")]
+        public Component? AspNetCore { get; init; }
+        [SerdeMemberOptions(Rename = "windowsdesktop")]
+        public Component? WindowsDesktop { get; init; }
+
+        /// <summary>
+        /// Returns null if any component is missing.
+        /// </summary>
+        public Release? ToRelease()
+        {
+            if (this is not
+                {
+                    Runtime: { } runtime,
+                    Sdk: { } sdk,
+                    Sdks: { } sdks,
+                    AspNetCore: { } aspNetCore,
+                    WindowsDesktop: { } windowsDesktop
+                })
+            {
+                return null;
+            }
+            return new Release
+            {
+                ReleaseVersion = ReleaseVersion,
+                Runtime = runtime,
+                Sdk = sdk,
+                Sdks = sdks,
+                AspNetCore = aspNetCore,
+                WindowsDesktop = windowsDesktop
+            };
+        }
+    }
+
+    /// <summary>
+    /// Deserializes a list of releases, skipping the incomplete ones.
+    /// </summary>
+    private sealed class CompleteReleasesProxy : IDeserializeProvider<EqArray<Release>>, IDeserialize<EqArray<Release>>
+    {
+        private static readonly IDeserialize<EqArray<RawRelease>> s_raw = EqArrayProxy.De<RawRelease, RawRelease>.Instance;
+
+        static IDeserialize<EqArray<Release>> IDeserializeProvider<EqArray<Release>>.Instance { get; } = new CompleteReleasesProxy();
+
+        public ISerdeInfo SerdeInfo => s_raw.SerdeInfo;
+
+        public EqArray<Release> Deserialize(IDeserializer deserializer)
+            => s_raw.Deserialize(deserializer).Select(r => r.ToRelease()).OfType<Release>().ToEq();
     }
 
     [GenerateSerde]
@@ -96,7 +163,10 @@ public partial record ChannelReleaseIndex
     {
         public required string Name { get; init; }
         public required string Url { get; init; }
-        public required string Rid { get; init; }
+        /// <summary>
+        /// Missing for some files in old releases.
+        /// </summary>
+        public string? Rid { get; init; } = null;
         public string? Hash { get; init; } = null;
     }
 }
