@@ -110,8 +110,10 @@ public sealed class SignedMetadataTests
         Assert.Contains("SigCryptoInvalid", e.Message);
     }
 
-    [Fact]
-    public async Task ListRemoteFailsOnBadSignature()
+    [Theory]
+    [InlineData("""{ "releases": [] }""")]
+    [InlineData("""{ "releases": [], "signature": { "file": "missing.p7s" } }""")]
+    public async Task ListRemoteFailsOnBadSignature(string content)
     {
         using var env = new DnvmEnv(
             userHome: "",
@@ -122,7 +124,7 @@ public sealed class SignedMetadataTests
             getUserEnvVar: _ => null,
             setUserEnvVar: (_, _) => { },
             new TestConsole(),
-            httpClient: new HttpClient(new FakeHandler("""{ "releases": [] }""")));
+            httpClient: new HttpClient(new FakeHandler(content)));
 
         await Assert.ThrowsAnyAsync<CryptographicException>(() => ListRemoteCommand.GetRemoteSdkVersions(env, s_signedIndex));
     }
@@ -142,16 +144,20 @@ public sealed class SignedMetadataTests
     };
 
     /// <summary>
-    /// Responds to every request with the same content, or the signature if it's for a .p7s file.
+    /// Responds to every request with the same content, except that .p7s files get the signature,
+    /// or a 404 if there isn't one.
     /// </summary>
     private sealed class FakeHandler(string content, byte[]? signature = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            HttpContent? body = request.RequestUri!.AbsolutePath.EndsWith(".p7s")
+                ? signature is null ? null : new ByteArrayContent(signature)
+                : new StringContent(content);
+            return Task.FromResult(new HttpResponseMessage(body is null ? HttpStatusCode.NotFound : HttpStatusCode.OK)
             {
-                Content = signature is not null && request.RequestUri!.AbsolutePath.EndsWith(".p7s")
-                    ? new ByteArrayContent(signature)
-                    : new StringContent(content)
+                Content = body
             });
+        }
     }
 }

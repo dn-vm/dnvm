@@ -30,7 +30,9 @@ public sealed partial record SignedMetadata
     /// Verify that the metadata downloaded from <paramref name="url"/> was signed by Microsoft and
     /// has not expired.
     /// </summary>
-    /// <exception cref="CryptographicException">The metadata is not signed correctly.</exception>
+    /// <exception cref="CryptographicException">
+    /// The metadata is not signed correctly, or the signature could not be downloaded.
+    /// </exception>
     public static async Task Verify(ScopedHttpClient client, string url, byte[] content)
     {
         var info = JsonSerializer.Deserialize<SignedMetadata>(Decode(content)).Signature
@@ -40,12 +42,12 @@ public sealed partial record SignedMetadata
             throw new CryptographicException($"'{url}' has an invalid signature file name '{info.File}'");
         }
 
-        var signature = await client.GetByteArrayAsync(new Uri(new Uri(url), info.File).ToString());
         try
         {
+            var signature = await client.GetByteArrayAsync(new Uri(new Uri(url), info.File).ToString());
             Verify(content, signature, DateTimeOffset.UtcNow, checkRevocation: true);
         }
-        catch (CryptographicException e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             throw new CryptographicException($"Signature verification failed for '{url}': {e.Message}", e);
         }
