@@ -54,7 +54,7 @@ public sealed class InstallTests
 
         var result = await InstallCommand.Run(env, _logger, new InstallCommand.Options { SdkVersion = version });
         Assert.Equal(InstallCommand.Result.Success, result);
-        Assert.DoesNotContain("can't be verified", ((TestConsole)env.Console).Output.ReplaceLineEndings(" "));
+        Assert.DoesNotContain("can'tbeverified", ((TestConsole)env.Console).Output.RemoveWhitespace());
     });
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class InstallTests
 
         var result = await InstallCommand.Run(env, _logger, new InstallCommand.Options { SdkVersion = version });
         Assert.Equal(InstallCommand.Result.InstallError, result);
-        Assert.Contains("doesn't match the hash", ((TestConsole)env.Console).Output.ReplaceLineEndings(" "));
+        Assert.Contains("doesn'tmatchthehash", ((TestConsole)env.Console).Output.RemoveWhitespace());
         Assert.False(env.DnvmHomeFs.DirectoryExists(DnvmEnv.GetSdkPath(DnvmEnv.DefaultSdkDirName)));
         Assert.False(env.DnvmHomeFs.FileExists(DnvmEnv.ManifestPath));
     });
@@ -199,7 +199,7 @@ public sealed class InstallTests
         var manifest = await Manifest.ReadManifestUnsafe(env);
         var expectedManifest = Manifest.Empty.AddSdk(previewVersion);
         Assert.Equal(expectedManifest, manifest);
-        Assert.Contains("can't be verified", ((TestConsole)env.Console).Output.ReplaceLineEndings(" "));
+        Assert.Contains("can'tbeverified", ((TestConsole)env.Console).Output.RemoveWhitespace());
     });
 
     [Fact]

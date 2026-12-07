@@ -1,9 +1,9 @@
 using System;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.Dotnet.Installation.Internal.Signing;
 using Serde;
 using Serde.Json;
 
@@ -24,7 +24,6 @@ public sealed partial record SignedMetadata
         /// Name of the signature file, which is in the same directory as the metadata.
         /// </summary>
         public required string File { get; init; }
-        public required string Expiration { get; init; }
     }
 
     /// <summary>
@@ -44,7 +43,7 @@ public sealed partial record SignedMetadata
         var signature = await client.GetByteArrayAsync(new Uri(new Uri(url), info.File).ToString());
         try
         {
-            Verify(content, signature, info, DateTimeOffset.UtcNow, X509RevocationMode.Online);
+            Verify(content, signature, DateTimeOffset.UtcNow, checkRevocation: true);
         }
         catch (CryptographicException e)
         {
@@ -52,21 +51,21 @@ public sealed partial record SignedMetadata
         }
     }
 
-    public static void Verify(
-        byte[] content,
-        byte[] signature,
-        SignatureInfo info,
-        DateTimeOffset now,
-        X509RevocationMode revocationMode)
+    /// <exception cref="CryptographicException">The metadata is not signed correctly.</exception>
+    public static void Verify(byte[] content, byte[] signature, DateTimeOffset now, bool checkRevocation)
     {
-        var signingTime = MicrosoftSignature.Verify(content, signature, now, revocationMode);
-        if (!DateTimeOffset.TryParse(info.Expiration, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var expiration))
+        // Microsoft's code signing and timestamp certificates both come from this root
+        using var root = X509Certificate2.CreateFromPem(Resources.GetDigiCertRootContent());
+        var roots = new X509Certificate2Collection(root);
+        var options = new SignatureVerificationOptions(roots, roots)
         {
-            throw new CryptographicException($"invalid expiration '{info.Expiration}'");
-        }
-        if (signingTime >= expiration || now >= expiration)
+            RevocationMode = checkRevocation ? RevocationCheckMode.Online : RevocationCheckMode.NoCheck
+        };
+        var result = SignatureVerifier.Verify(content, signature, options, now);
+        if (!result.IsValid)
         {
-            throw new CryptographicException($"expired on {expiration:u}");
+            var failure = result.Failures[0];
+            throw new CryptographicException($"{failure.Code}: {failure.Reason}");
         }
     }
 

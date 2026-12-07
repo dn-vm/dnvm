@@ -18,10 +18,7 @@ public sealed class SignedMetadataTests
     private readonly byte[] _signature = File.ReadAllBytes(Path.Combine(TestUtils.AssetsDir, "releases-index.json.p7s"));
 
     private void Verify(DateTimeOffset now)
-    {
-        var info = JsonSerializer.Deserialize<SignedMetadata>(SignedMetadata.Decode(_content)).Signature!;
-        SignedMetadata.Verify(_content, _signature, info, now, X509RevocationMode.NoCheck);
-    }
+        => SignedMetadata.Verify(_content, _signature, now, checkRevocation: false);
 
     [Fact]
     public void Valid() => Verify(s_now);
@@ -30,9 +27,8 @@ public sealed class SignedMetadataTests
     public void ContentTampered()
     {
         _content[^1] ^= 1;
-        var info = new SignedMetadata.SignatureInfo { File = "", Expiration = s_now.AddDays(1).ToString("O") };
-        Assert.ThrowsAny<CryptographicException>(
-            () => SignedMetadata.Verify(_content, _signature, info, s_now, X509RevocationMode.NoCheck));
+        var e = Assert.ThrowsAny<CryptographicException>(() => Verify(s_now));
+        Assert.Contains("SigCryptoInvalid", e.Message);
     }
 
     [Fact]
@@ -46,7 +42,7 @@ public sealed class SignedMetadataTests
     public void Expired()
     {
         var e = Assert.ThrowsAny<CryptographicException>(() => Verify(s_now.AddYears(1)));
-        Assert.Contains("expired", e.Message);
+        Assert.Contains("ExpiredNow", e.Message);
     }
 
     /// <summary>
@@ -67,8 +63,8 @@ public sealed class SignedMetadataTests
         cms.ComputeSignature(new CmsSigner(cert));
 
         var e = Assert.ThrowsAny<CryptographicException>(
-            () => MicrosoftSignature.Verify(_content, cms.Encode(), s_now, X509RevocationMode.NoCheck));
-        Assert.Contains("unexpected signer issuer", e.Message);
+            () => SignedMetadata.Verify(_content, cms.Encode(), s_now, checkRevocation: false));
+        Assert.Contains("IssuerMismatch", e.Message);
     }
 
     [Fact]
