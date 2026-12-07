@@ -18,18 +18,17 @@ public static class ListRemoteCommand
         var console = env.Console;
         var feedUrls = args.FeedUrl is not null ? new[] { args.FeedUrl } : env.DotnetFeedUrls;
 
-        DotnetReleasesIndex releasesIndex;
+        List<SdkVersionInfo> sdkVersions;
         try
         {
-            releasesIndex = await DotnetReleasesIndex.FetchLatestIndex(env.HttpClient, feedUrls);
+            var releasesIndex = await DotnetReleasesIndex.FetchLatestIndex(env.HttpClient, feedUrls);
+            sdkVersions = await GetRemoteSdkVersions(env, releasesIndex);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             console.Error($"Could not fetch the releases index: {e.Message}");
             return 1;
         }
-
-        var sdkVersions = await GetRemoteSdkVersions(env, releasesIndex);
 
         PrintRemoteSdks(console, sdkVersions);
 
@@ -66,14 +65,9 @@ public static class ListRemoteCommand
             {
                 releaseIndex = await releasesIndex.FetchChannelReleases(env.HttpClient, channelIndex);
             }
-            catch (CryptographicException e)
+            catch (Exception e) when (e is not CryptographicException)
             {
-                env.Console.Warn(e.Message);
-                continue;
-            }
-            catch (Exception)
-            {
-                // Skip channels that fail to fetch
+                // Skip channels that fail to fetch, but not ones with a bad signature
                 continue;
             }
 

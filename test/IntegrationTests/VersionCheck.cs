@@ -1,7 +1,10 @@
 
 using System.Security.Cryptography;
 using Serde.Json;
+using Spectre.Console.Testing;
 using Xunit;
+using Zio;
+using Zio.FileSystems;
 
 namespace Dnvm.Test;
 
@@ -34,6 +37,27 @@ public class VersionCheck
         {
             Assert.NotEmpty((await fetch()).Releases);
         }
+    }
+
+    // N.B. Also hits the public releases endpoint.
+    [Fact]
+    public async Task ListRemoteFailsOnBadSignature()
+    {
+        var console = new TestConsole();
+        using var env = new DnvmEnv(
+            userHome: "",
+            homeFs: new MemoryFileSystem(),
+            cwdFs: new MemoryFileSystem(),
+            cwd: UPath.Root,
+            isPhysical: false,
+            getUserEnvVar: _ => null,
+            setUserEnvVar: (_, _) => { },
+            console,
+            httpClient: new HttpClient(new TamperHandler(tamper: true)));
+
+        var result = await ListRemoteCommand.Run(env, new DnvmSubCommand.ListRemoteArgs { FeedUrl = null });
+        Assert.Equal(1, result);
+        Assert.Contains("Signatureverificationfailed", console.Output.RemoveWhitespace());
     }
 
     /// <summary>
